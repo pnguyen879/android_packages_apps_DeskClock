@@ -95,6 +95,9 @@ class ClockProvider : ContentProvider() {
             sAlarmsWithInstancesProjection[ALARMS_TABLE_NAME + "." +
                     AlarmsColumns.DELETE_AFTER_USE] =
                     ALARMS_TABLE_NAME + "." + AlarmsColumns.DELETE_AFTER_USE
+            sAlarmsWithInstancesProjection[ALARMS_TABLE_NAME + "." +
+                    AlarmsColumns.INCREASING_VOLUME] =
+                    ALARMS_TABLE_NAME + "." + AlarmsColumns.INCREASING_VOLUME
             sAlarmsWithInstancesProjection[INSTANCES_TABLE_NAME + "." +
                     InstancesColumns.ALARM_STATE] =
                     INSTANCES_TABLE_NAME + "." + InstancesColumns.ALARM_STATE

@@ -70,6 +70,9 @@ class Alarm : Parcelable, AlarmsColumns {
     var deleteAfterUse: Boolean
 
     @JvmField
+    var increasingVolume: Boolean
+
+    @JvmField
     var instanceState = 0
 
     var instanceId = 0
@@ -85,6 +88,7 @@ class Alarm : Parcelable, AlarmsColumns {
         label = ""
         alert = DataModel.dataModel.defaultAlarmRingtoneUri
         deleteAfterUse = false
+        increasingVolume = false
     }
 
     constructor(c: Cursor) {
@@ -96,6 +100,7 @@ class Alarm : Parcelable, AlarmsColumns {
         vibrate = c.getInt(VIBRATE_INDEX) == 1
         label = c.getString(LABEL_INDEX)
         deleteAfterUse = c.getInt(DELETE_AFTER_USE_INDEX) == 1
+        increasingVolume = c.getInt(INCREASING_VOLUME_INDEX) == 1
 
         if (c.getColumnCount() == ALARM_JOIN_INSTANCE_COLUMN_COUNT) {
             instanceState = c.getInt(INSTANCE_STATE_INDEX)
@@ -121,6 +126,7 @@ class Alarm : Parcelable, AlarmsColumns {
         label = p.readString()
         alert = p.readParcelable(null)
         deleteAfterUse = p.readInt() == 1
+        increasingVolume = p.readInt() == 1
     }
 
     /**
@@ -154,6 +160,7 @@ class Alarm : Parcelable, AlarmsColumns {
         p.writeString(label)
         p.writeParcelable(alert, flags)
         p.writeInt(if (deleteAfterUse) 1 else 0)
+        p.writeInt(if (increasingVolume) 1 else 0)
     }
 
     override fun describeContents(): Int = 0
@@ -164,6 +171,7 @@ class Alarm : Parcelable, AlarmsColumns {
         result.mVibrate = vibrate
         result.mLabel = label
         result.mRingtone = alert
+        result.mIncreasingVolume = increasingVolume
         return result
     }
 
@@ -240,6 +248,7 @@ class Alarm : Parcelable, AlarmsColumns {
                 ", vibrate=" + vibrate +
                 ", label='" + label + '\'' +
                 ", deleteAfterUse=" + deleteAfterUse +
+                ", increasingVolume=" + increasingVolume +
                 '}'
     }
 
@@ -266,7 +275,8 @@ class Alarm : Parcelable, AlarmsColumns {
                 AlarmSettingColumns.VIBRATE,
                 AlarmSettingColumns.LABEL,
                 AlarmSettingColumns.RINGTONE,
-                AlarmsColumns.DELETE_AFTER_USE
+                AlarmsColumns.DELETE_AFTER_USE,
+                AlarmsColumns.INCREASING_VOLUME
         )
 
         private val QUERY_ALARMS_WITH_INSTANCES_COLUMNS = arrayOf(
@@ -279,6 +289,7 @@ class Alarm : Parcelable, AlarmsColumns {
                 ClockDatabaseHelper.ALARMS_TABLE_NAME + "." + AlarmSettingColumns.LABEL,
                 ClockDatabaseHelper.ALARMS_TABLE_NAME + "." + AlarmSettingColumns.RINGTONE,
                 ClockDatabaseHelper.ALARMS_TABLE_NAME + "." + AlarmsColumns.DELETE_AFTER_USE,
+                ClockDatabaseHelper.ALARMS_TABLE_NAME + "." + AlarmsColumns.INCREASING_VOLUME,
                 ClockDatabaseHelper.INSTANCES_TABLE_NAME + "." + InstancesColumns.ALARM_STATE,
                 ClockDatabaseHelper.INSTANCES_TABLE_NAME + "." + BaseColumns._ID,
                 ClockDatabaseHelper.INSTANCES_TABLE_NAME + "." + InstancesColumns.YEAR,
@@ -303,17 +314,18 @@ class Alarm : Parcelable, AlarmsColumns {
         private const val LABEL_INDEX = 6
         private const val RINGTONE_INDEX = 7
         private const val DELETE_AFTER_USE_INDEX = 8
-        private const val INSTANCE_STATE_INDEX = 9
-        const val INSTANCE_ID_INDEX = 10
-        const val INSTANCE_YEAR_INDEX = 11
-        const val INSTANCE_MONTH_INDEX = 12
-        const val INSTANCE_DAY_INDEX = 13
-        const val INSTANCE_HOUR_INDEX = 14
-        const val INSTANCE_MINUTE_INDEX = 15
-        const val INSTANCE_LABEL_INDEX = 16
-        const val INSTANCE_VIBRATE_INDEX = 17
+        private const val INCREASING_VOLUME_INDEX = 9
+        private const val INSTANCE_STATE_INDEX = 10
+        const val INSTANCE_ID_INDEX = 11
+        const val INSTANCE_YEAR_INDEX = 12
+        const val INSTANCE_MONTH_INDEX = 13
+        const val INSTANCE_DAY_INDEX = 14
+        const val INSTANCE_HOUR_INDEX = 15
+        const val INSTANCE_MINUTE_INDEX = 16
+        const val INSTANCE_LABEL_INDEX = 17
+        const val INSTANCE_VIBRATE_INDEX = 18
 
-        private const val COLUMN_COUNT = DELETE_AFTER_USE_INDEX + 1
+        private const val COLUMN_COUNT = INCREASING_VOLUME_INDEX + 1
         private const val ALARM_JOIN_INSTANCE_COLUMN_COUNT = INSTANCE_VIBRATE_INDEX + 1
 
         @JvmStatic
@@ -330,6 +342,7 @@ class Alarm : Parcelable, AlarmsColumns {
             values.put(AlarmSettingColumns.VIBRATE, if (alarm.vibrate) 1 else 0)
             values.put(AlarmSettingColumns.LABEL, alarm.label)
             values.put(AlarmsColumns.DELETE_AFTER_USE, alarm.deleteAfterUse)
+            values.put(AlarmsColumns.INCREASING_VOLUME, if (alarm.increasingVolume) 1 else 0)
             if (alarm.alert == null) {
                 // We want to put null, so default alarm changes
                 values.putNull(AlarmSettingColumns.RINGTONE)

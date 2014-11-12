@@ -39,11 +39,11 @@ import java.util.Calendar
  * some common functionality.
  */
 class ClockDatabaseHelper(context: Context)
-    : SQLiteOpenHelper(context, DATABASE_NAME, null, VERSION_8) {
+    : SQLiteOpenHelper(context, DATABASE_NAME, null, VERSION_11) {
 
     override fun onCreate(db: SQLiteDatabase) {
-        createAlarmsTable(db)
-        createInstanceTable(db)
+        createAlarmsTable(db, ALARMS_TABLE_NAME)
+        createInstanceTable(db, INSTANCES_TABLE_NAME)
 
         // insert default alarms
         LogUtils.i("Inserting default alarms")
@@ -56,7 +56,8 @@ class ClockDatabaseHelper(context: Context)
                 AlarmSettingColumns.VIBRATE + cs +
                 AlarmSettingColumns.LABEL + cs +
                 AlarmSettingColumns.RINGTONE + cs +
-                AlarmsColumns.DELETE_AFTER_USE + ") VALUES "
+                AlarmsColumns.DELETE_AFTER_USE + cs +
+                AlarmsColumns.INCREASING_VOLUME + ") VALUES "
         db.execSQL(insertMe + DEFAULT_ALARM_1)
         db.execSQL(insertMe + DEFAULT_ALARM_2)
     }
@@ -75,8 +76,8 @@ class ClockDatabaseHelper(context: Context)
             db.execSQL("DROP TABLE IF EXISTS " + INSTANCES_TABLE_NAME + ";")
 
             // Create new alarms table and copy over the data
-            createAlarmsTable(db)
-            createInstanceTable(db)
+            createAlarmsTable(db, ALARMS_TABLE_NAME)
+            createInstanceTable(db, INSTANCES_TABLE_NAME)
 
             LogUtils.i("Copying old alarms to new table")
             val OLD_TABLE_COLUMNS: Array<String> = arrayOf(
@@ -87,7 +88,8 @@ class ClockDatabaseHelper(context: Context)
                     "enabled",
                     "vibrate",
                     "message",
-                    "alert"
+                    "alert",
+                    "incvol"
             )
             val cursor: Cursor? =
                     db.query(OLD_ALARMS_TABLE_NAME, OLD_TABLE_COLUMNS, null, null, null, null, null)
@@ -112,6 +114,7 @@ class ClockDatabaseHelper(context: Context)
                         Uri.parse(alertString)
                     }
                 }
+                alarm.increasingVolume = cursor.getInt(8) == 1
 
                 // Save new version of alarm and create alarm instance for it
                 db.insert(ALARMS_TABLE_NAME, null, Alarm.createContentValues(alarm))
@@ -124,6 +127,57 @@ class ClockDatabaseHelper(context: Context)
 
             LogUtils.i("Dropping old alarm table")
             db.execSQL("DROP TABLE IF EXISTS " + OLD_ALARMS_TABLE_NAME + ";")
+            return
+        }
+
+        if (oldVersion < VERSION_9) {
+            db.execSQL("ALTER TABLE " + ALARMS_TABLE_NAME + " ADD COLUMN " +
+                    AlarmsColumns.INCREASING_VOLUME + " INTEGER NOT NULL DEFAULT 0;")
+            db.execSQL("ALTER TABLE " + INSTANCES_TABLE_NAME + " ADD COLUMN " +
+                    InstancesColumns.INCREASING_VOLUME + " INTEGER NOT NULL DEFAULT 0;")
+        }
+
+        if (oldVersion < VERSION_10) {
+            db.execSQL("ALTER TABLE " + ALARMS_TABLE_NAME + " ADD COLUMN profile " +
+                    "TEXT NOT NULL DEFAULT '';")
+            db.execSQL("ALTER TABLE " + INSTANCES_TABLE_NAME + " ADD COLUMN profile " +
+                    "TEXT NOT NULL DEFAULT '';")
+        }
+
+        if (oldVersion < VERSION_11) {
+            LogUtils.i("Copying alarms to temporary table")
+            val tempAlarmsTable = ALARMS_TABLE_NAME + "_temp"
+            val tempInstancesTable = INSTANCES_TABLE_NAME + "_temp"
+            createAlarmsTable(db, tempAlarmsTable)
+            createInstanceTable(db, tempInstancesTable)
+            val oldColumns = arrayOf(
+                    BaseColumns._ID,
+                    AlarmsColumns.HOUR,
+                    AlarmsColumns.MINUTES,
+                    AlarmsColumns.DAYS_OF_WEEK,
+                    AlarmsColumns.ENABLED,
+                    AlarmSettingColumns.VIBRATE,
+                    AlarmSettingColumns.LABEL,
+                    AlarmSettingColumns.RINGTONE,
+                    AlarmsColumns.DELETE_AFTER_USE,
+                    AlarmsColumns.INCREASING_VOLUME
+            )
+            db.query(ALARMS_TABLE_NAME, oldColumns, null, null, null, null, null).use { cursor ->
+                val currentTime = Calendar.getInstance()
+                while (cursor.moveToNext()) {
+                    val alarm = Alarm(cursor)
+                    db.insert(tempAlarmsTable, null, Alarm.createContentValues(alarm))
+                    if (alarm.enabled) {
+                        val newInstance = alarm.createInstanceAfter(currentTime)
+                        db.insert(tempInstancesTable, null,
+                                AlarmInstance.createContentValues(newInstance))
+                    }
+                }
+            }
+            db.execSQL("DROP TABLE IF EXISTS " + ALARMS_TABLE_NAME + ";")
+            db.execSQL("DROP TABLE IF EXISTS " + INSTANCES_TABLE_NAME + ";")
+            db.execSQL("ALTER TABLE " + tempAlarmsTable + " RENAME TO " + ALARMS_TABLE_NAME + ";")
+            db.execSQL("ALTER TABLE " + tempInstancesTable + " RENAME TO " + INSTANCES_TABLE_NAME + ";")
         }
     }
 
@@ -189,11 +243,24 @@ class ClockDatabaseHelper(context: Context)
          */
         private const val VERSION_8: Int = 8
 
+        /**
+         * Added increasing alarm volume mode
+         */
+        private const val VERSION_9: Int = 10
+        /**
+         * Added change profile
+         */
+        private const val VERSION_10: Int = 11
+        /**
+         * Removed change profile
+         */
+        private const val VERSION_11: Int = 12
+
         // This creates a default alarm at 8:30 for every Mon,Tue,Wed,Thu,Fri
-        private const val DEFAULT_ALARM_1: String = "(8, 30, 31, 0, 1, '', NULL, 0);"
+        private const val DEFAULT_ALARM_1: String = "(8, 30, 31, 0, 1, '', NULL, 0, 0);"
 
         // This creates a default alarm at 9:30 for every Sat,Sun
-        private const val DEFAULT_ALARM_2: String = "(9, 00, 96, 0, 1, '', NULL, 0);"
+        private const val DEFAULT_ALARM_2: String = "(9, 00, 96, 0, 1, '', NULL, 0, 0);"
 
         // Database and table names
         const val DATABASE_NAME: String = "alarms.db"
@@ -202,8 +269,8 @@ class ClockDatabaseHelper(context: Context)
         const val INSTANCES_TABLE_NAME: String = "alarm_instances"
         private const val SELECTED_CITIES_TABLE_NAME: String = "selected_cities"
 
-        private fun createAlarmsTable(db: SQLiteDatabase) {
-            db.execSQL("CREATE TABLE " + ALARMS_TABLE_NAME + " (" +
+        private fun createAlarmsTable(db: SQLiteDatabase, tableName: String) {
+            db.execSQL("CREATE TABLE " + tableName + " (" +
                     BaseColumns._ID + " INTEGER PRIMARY KEY," +
                     AlarmsColumns.HOUR + " INTEGER NOT NULL, " +
                     AlarmsColumns.MINUTES + " INTEGER NOT NULL, " +
@@ -212,12 +279,13 @@ class ClockDatabaseHelper(context: Context)
                     AlarmSettingColumns.VIBRATE + " INTEGER NOT NULL, " +
                     AlarmSettingColumns.LABEL + " TEXT NOT NULL, " +
                     AlarmSettingColumns.RINGTONE + " TEXT, " +
-                    AlarmsColumns.DELETE_AFTER_USE + " INTEGER NOT NULL DEFAULT 0);")
+                    AlarmsColumns.DELETE_AFTER_USE + " INTEGER NOT NULL DEFAULT 0, " +
+                    AlarmsColumns.INCREASING_VOLUME + " INTEGER NOT NULL DEFAULT 0);")
             LogUtils.i("Alarms Table created")
         }
 
-        private fun createInstanceTable(db: SQLiteDatabase) {
-            db.execSQL("CREATE TABLE " + INSTANCES_TABLE_NAME + " (" +
+        private fun createInstanceTable(db: SQLiteDatabase, tableName: String) {
+            db.execSQL("CREATE TABLE " + tableName + " (" +
                     BaseColumns._ID + " INTEGER PRIMARY KEY," +
                     InstancesColumns.YEAR + " INTEGER NOT NULL, " +
                     InstancesColumns.MONTH + " INTEGER NOT NULL, " +
@@ -230,8 +298,8 @@ class ClockDatabaseHelper(context: Context)
                     InstancesColumns.ALARM_STATE + " INTEGER NOT NULL, " +
                     InstancesColumns.ALARM_ID + " INTEGER REFERENCES " +
                     ALARMS_TABLE_NAME + "(" + BaseColumns._ID + ") " +
-                    "ON UPDATE CASCADE ON DELETE CASCADE" +
-                    ");")
+                    "ON UPDATE CASCADE ON DELETE CASCADE, " +
+                    InstancesColumns.INCREASING_VOLUME + " INTEGER NOT NULL DEFAULT 0);")
             LogUtils.i("Instance table created")
         }
     }

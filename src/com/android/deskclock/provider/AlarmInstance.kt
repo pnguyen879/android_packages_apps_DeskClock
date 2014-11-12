@@ -62,6 +62,9 @@ class AlarmInstance : InstancesColumns {
     @JvmField
     var mAlarmState: Int
 
+    @JvmField
+    var mIncreasingVolume = false
+
     constructor(calendar: Calendar, alarmId: Long?) : this(calendar) {
         mAlarmId = alarmId
     }
@@ -73,6 +76,7 @@ class AlarmInstance : InstancesColumns {
         mVibrate = false
         mRingtone = null
         mAlarmState = InstancesColumns.SILENT_STATE
+        mIncreasingVolume = false
     }
 
     constructor(instance: AlarmInstance) {
@@ -87,6 +91,7 @@ class AlarmInstance : InstancesColumns {
         mRingtone = instance.mRingtone
         mAlarmId = instance.mAlarmId
         mAlarmState = instance.mAlarmState
+        mIncreasingVolume = instance.mIncreasingVolume
     }
 
     constructor(c: Cursor, joinedTable: Boolean) {
@@ -121,6 +126,7 @@ class AlarmInstance : InstancesColumns {
             mAlarmId = c.getLong(ALARM_ID_INDEX)
         }
         mAlarmState = c.getInt(ALARM_STATE_INDEX)
+        if (!joinedTable) mIncreasingVolume = c.getInt(INCREASING_VOLUME_INDEX) == 1
     }
 
     /**
@@ -235,6 +241,7 @@ class AlarmInstance : InstancesColumns {
                 ", mRingtone=" + mRingtone +
                 ", mAlarmId=" + mAlarmId +
                 ", mAlarmState=" + mAlarmState +
+                ", mIncreasingVolume=" + mIncreasingVolume +
                 '}'
     }
 
@@ -270,7 +277,8 @@ class AlarmInstance : InstancesColumns {
                 AlarmSettingColumns.VIBRATE,
                 AlarmSettingColumns.RINGTONE,
                 InstancesColumns.ALARM_ID,
-                InstancesColumns.ALARM_STATE
+                InstancesColumns.ALARM_STATE,
+                InstancesColumns.INCREASING_VOLUME
         )
 
         /**
@@ -289,7 +297,8 @@ class AlarmInstance : InstancesColumns {
         private const val ALARM_ID_INDEX = 9
         private const val ALARM_STATE_INDEX = 10
 
-        private const val COLUMN_COUNT = ALARM_STATE_INDEX + 1
+        private const val INCREASING_VOLUME_INDEX = 11
+        private const val COLUMN_COUNT = INCREASING_VOLUME_INDEX + 1
 
         @JvmStatic
         fun createContentValues(instance: AlarmInstance): ContentValues {
@@ -314,6 +323,7 @@ class AlarmInstance : InstancesColumns {
             }
             values.put(InstancesColumns.ALARM_ID, instance.mAlarmId)
             values.put(InstancesColumns.ALARM_STATE, instance.mAlarmState)
+            values.put(InstancesColumns.INCREASING_VOLUME, if (instance.mIncreasingVolume) 1 else 0)
             return values
         }
 

@@ -86,6 +86,12 @@ object ClockContract {
              */
             @JvmField
             val RINGTONE = "ringtone"
+
+            /**
+             * True if alarm should start off quiet and slowly increase volume
+             * <P>Type: BOOLEAN</P>
+             */
+            const val INCREASING_VOLUME = "incvol"
         }
     }
 
