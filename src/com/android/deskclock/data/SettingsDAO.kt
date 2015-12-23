@@ -300,6 +300,14 @@ internal object SettingsDAO {
         return string.toInt()
     }
 
+    fun getFlipAction(prefs: SharedPreferences): Int {
+        return prefs.getString(SettingsActivity.KEY_FLIP_ACTION, "0")!!.toInt()
+    }
+
+    fun getShakeAction(prefs: SharedPreferences): Int {
+        return prefs.getString(SettingsActivity.KEY_SHAKE_ACTION, "0")!!.toInt()
+    }
+
     /**
      * @param currentTime timezone offsets created relative to this time
      * @return a description of the time zones available for selection

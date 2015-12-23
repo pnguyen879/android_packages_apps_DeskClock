@@ -132,7 +132,8 @@ class SettingsActivity : BaseActivity() {
                     val index: Int = preference.findIndexOfValue(newValue as String)
                     preference.setSummary(preference.getEntries().get(index))
                 }
-                KEY_CLOCK_STYLE, KEY_WEEK_START, KEY_VOLUME_BUTTONS -> {
+                KEY_CLOCK_STYLE, KEY_WEEK_START, KEY_VOLUME_BUTTONS, KEY_FLIP_ACTION,
+                KEY_SHAKE_ACTION -> {
                     val simpleMenuPreference = pref as SimpleMenuPreference
                     val i: Int = simpleMenuPreference.findIndexOfValue(newValue as String)
                     pref.setSummary(simpleMenuPreference.getEntries().get(i))
@@ -273,6 +274,24 @@ class SettingsActivity : BaseActivity() {
                 it.setOnPreferenceClickListener(this)
                 it.setSummary(DataModel.dataModel.timerRingtoneTitle)
             }
+            val sensorManager = getActivity()?.getSystemService(Context.SENSOR_SERVICE)
+                    as? android.hardware.SensorManager
+            val flipActionPref: SimpleMenuPreference? = findPreference(KEY_FLIP_ACTION)
+            flipActionPref?.let {
+                if (sensorManager?.getSensorList(android.hardware.Sensor.TYPE_ORIENTATION).isNullOrEmpty()) {
+                    it.setValue("0")
+                }
+                it.setSummary(it.getEntry())
+                it.setOnPreferenceChangeListener(this)
+            }
+            val shakeActionPref: SimpleMenuPreference? = findPreference(KEY_SHAKE_ACTION)
+            shakeActionPref?.let {
+                if (sensorManager?.getSensorList(android.hardware.Sensor.TYPE_ACCELEROMETER).isNullOrEmpty()) {
+                    it.setValue("0")
+                }
+                it.setSummary(it.getEntry())
+                it.setOnPreferenceChangeListener(this)
+            }
         }
 
         private fun refreshListPreference(preference: ListPreference) {
@@ -305,6 +324,8 @@ class SettingsActivity : BaseActivity() {
         const val KEY_DATE_TIME = "date_time"
         const val KEY_VOLUME_BUTTONS = "volume_button_setting"
         const val KEY_WEEK_START = "week_start"
+        const val KEY_FLIP_ACTION = "flip_action"
+        const val KEY_SHAKE_ACTION = "shake_action"
         const val DEFAULT_VOLUME_BEHAVIOR = "0"
         const val VOLUME_BEHAVIOR_SNOOZE = "1"
         const val VOLUME_BEHAVIOR_DISMISS = "2"

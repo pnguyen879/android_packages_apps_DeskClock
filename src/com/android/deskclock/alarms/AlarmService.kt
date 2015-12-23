@@ -22,6 +22,10 @@ import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.os.Binder
 import android.os.IBinder
 import android.telephony.PhoneStateListener
@@ -30,6 +34,7 @@ import android.telephony.TelephonyManager
 import com.android.deskclock.AlarmAlertWakeLock
 import com.android.deskclock.LogUtils
 import com.android.deskclock.R
+import com.android.deskclock.data.DataModel
 import com.android.deskclock.events.Events
 import com.android.deskclock.provider.AlarmInstance
 import com.android.deskclock.provider.ClockContract.InstancesColumns
@@ -66,6 +71,79 @@ class AlarmService : Service() {
 
     private lateinit var mTelephonyManager: TelephonyManager
     private var mCurrentAlarm: AlarmInstance? = null
+    private lateinit var mSensorManager: SensorManager
+    private var mFlipAction = ALARM_NO_ACTION
+    private var mShakeAction = ALARM_NO_ACTION
+
+    private val mFlipListener = object : SensorEventListener {
+        private val samples = BooleanArray(3)
+        private var sampleIndex = 0
+        private var wasFaceUp = false
+        private var stopped = false
+
+        fun reset() {
+            samples.fill(false)
+            sampleIndex = 0
+            wasFaceUp = false
+            stopped = false
+        }
+
+        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+
+        override fun onSensorChanged(event: SensorEvent) {
+            if (stopped) return
+            val z = event.values[2]
+            // Accelerometers are not quite accurate.
+            val lower = 0.7f * SensorManager.STANDARD_GRAVITY
+            val upper = 1.3f * SensorManager.STANDARD_GRAVITY
+            // Add a sample overwriting the oldest one. Several samples
+            // are used to avoid the erroneous values the sensor sometimes
+            // returns.
+            if (!wasFaceUp) {
+                // Check if its face up enough.
+                samples[sampleIndex] = z > lower && z < upper
+                if (samples.all { it }) {
+                    // face up
+                    wasFaceUp = true
+                    samples.fill(false)
+                }
+            } else {
+                // Check if its face down enough.
+                samples[sampleIndex] = z < -lower && z > -upper
+                if (samples.all { it }) {
+                    // face down
+                    stopped = true
+                    handleAction(mFlipAction)
+                }
+            }
+            sampleIndex = (sampleIndex + 1) % samples.size
+        }
+    }
+
+    private val mShakeListener = object : SensorEventListener {
+        private val gravity = FloatArray(3)
+        private var average = 0f
+        private var fill = 0
+
+        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+
+        override fun onSensorChanged(event: SensorEvent) {
+            val alpha = 0.8f
+            var magnitude = 0f
+            for (i in 0..2) {
+                gravity[i] = alpha * gravity[i] + (1 - alpha) * event.values[i]
+                magnitude += kotlin.math.abs(event.values[i] - gravity[i])
+            }
+            if (fill <= SHAKE_BUFFER) {
+                average += magnitude
+                fill++
+            } else {
+                if (average / SHAKE_BUFFER >= SHAKE_SENSITIVITY) handleAction(mShakeAction)
+                average = 0f
+                fill = 0
+            }
+        }
+    }
 
     private fun startAlarm(instance: AlarmInstance) {
         LogUtils.v("AlarmService.start with instance: " + instance.mId)
@@ -81,6 +159,7 @@ class AlarmService : Service() {
         mTelephonyManager.listen(mPhoneStateListener.init(), PhoneStateListener.LISTEN_CALL_STATE)
         AlarmKlaxon.start(this, mCurrentAlarm!!)
         sendBroadcast(Intent(ALARM_ALERT_ACTION))
+        attachListeners()
     }
 
     private fun stopCurrentAlarm() {
@@ -99,6 +178,7 @@ class AlarmService : Service() {
         stopForeground(true /* removeNotification */)
 
         mCurrentAlarm = null
+        detachListeners()
         AlarmAlertWakeLock.releaseCpuLock()
     }
 
@@ -137,6 +217,10 @@ class AlarmService : Service() {
     override fun onCreate() {
         super.onCreate()
         mTelephonyManager = getSystemService(Context.TELEPHONY_SERVICE) as TelephonyManager
+        // set up for flip and shake actions
+        mSensorManager = getSystemService(Context.SENSOR_SERVICE) as SensorManager
+        mFlipAction = DataModel.dataModel.flipAction
+        mShakeAction = DataModel.dataModel.shakeAction
 
         // Register the broadcast receiver
         val filter = IntentFilter(ALARM_SNOOZE_ACTION)
@@ -221,7 +305,49 @@ class AlarmService : Service() {
         }
     }
 
+    private fun attachListeners() {
+        val accelerometer = mSensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) ?: return
+        if (mFlipAction != ALARM_NO_ACTION) {
+            mFlipListener.reset()
+            mSensorManager.registerListener(mFlipListener, accelerometer,
+                    SensorManager.SENSOR_DELAY_NORMAL, 300_000)
+        }
+        if (mShakeAction != ALARM_NO_ACTION) {
+            mSensorManager.registerListener(mShakeListener, accelerometer,
+                    SensorManager.SENSOR_DELAY_GAME, 50_000)
+        }
+    }
+
+    private fun detachListeners() {
+        mSensorManager.unregisterListener(mFlipListener)
+        mSensorManager.unregisterListener(mShakeListener)
+    }
+
+    private fun handleAction(action: Int) {
+        val alarm = mCurrentAlarm ?: return
+        when (action) {
+            ALARM_SNOOZE -> {
+                // Setup Snooze Action
+                AlarmStateManager.setSnoozeState(this, alarm, true)
+            }
+            ALARM_DISMISS -> {
+                // Setup Dismiss Action
+                AlarmStateManager.deleteInstanceAndUpdateParent(this, alarm)
+            }
+        }
+    }
+
     companion object {
+        // constants for no action/snooze/dismiss
+        private const val ALARM_NO_ACTION = 0
+        private const val ALARM_SNOOZE = 1
+        private const val ALARM_DISMISS = 2
+
+        // default action for flip and shake
+        private const val DEFAULT_ACTION = "0"
+        private const val SHAKE_SENSITIVITY = 16f
+        private const val SHAKE_BUFFER = 5
+
         /**
          * AlarmActivity and AlarmService (when unbound) listen for this broadcast intent
          * so that other applications can snooze the alarm (after ALARM_ALERT_ACTION and before
