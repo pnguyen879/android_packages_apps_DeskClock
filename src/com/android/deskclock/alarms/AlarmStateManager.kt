@@ -157,6 +157,12 @@ class AlarmStateManager : BroadcastReceiver() {
 
         // Intent action for an AlarmManager alarm serving only to set the next alarm indicators
         private const val INDICATOR_ACTION = "indicator"
+        private const val ACTION_SET_POWEROFF_ALARM =
+                "org.codeaurora.poweroffalarm.action.SET_ALARM"
+        private const val ACTION_CANCEL_POWEROFF_ALARM =
+                "org.codeaurora.poweroffalarm.action.CANCEL_ALARM"
+        private const val POWER_OFF_ALARM_PACKAGE = "com.qualcomm.qti.poweroffalarm"
+        private const val POWER_OFF_ALARM_TIME = "time"
 
         // System intent action to notify AppWidget that we changed the alarm text.
         const val ACTION_ALARM_CHANGED = "com.android.deskclock.ALARM_CHANGED"
@@ -208,6 +214,7 @@ class AlarmStateManager : BroadcastReceiver() {
          */
         private fun updateNextAlarm(context: Context) {
             val nextAlarm = getNextFiringAlarm(context)
+            if (nextAlarm != null) setPowerOffAlarm(context, nextAlarm)
 
             if (Utils.isPreL) {
                 updateNextAlarmInSystemSettings(context, nextAlarm)
@@ -599,6 +606,7 @@ class AlarmStateManager : BroadcastReceiver() {
             AlarmNotifications.showMissedNotification(context, instance)
             scheduleInstanceStateChange(context, instance.missedTimeToLive,
                     instance, InstancesColumns.DISMISSED_STATE)
+            cancelPowerOffAlarm(context, instance)
 
             // Instance is not valid anymore, so find next alarm that will fire and notify system
             updateNextAlarm(context)
@@ -636,11 +644,13 @@ class AlarmStateManager : BroadcastReceiver() {
         /**
          * This just sets the alarm instance to DISMISSED_STATE.
          */
-        private fun setDismissState(context: Context, instance: AlarmInstance) {
+        @JvmStatic
+        fun setDismissState(context: Context, instance: AlarmInstance) {
             LogUtils.i("Setting dismissed state to instance " + instance.mId)
             instance.mAlarmState = InstancesColumns.DISMISSED_STATE
             val contentResolver: ContentResolver = context.getContentResolver()
             AlarmInstance.updateInstance(contentResolver, instance)
+            cancelPowerOffAlarm(context, instance)
         }
 
         /**
@@ -662,6 +672,7 @@ class AlarmStateManager : BroadcastReceiver() {
                 updateParentAlarm(context, instance)
             }
 
+            cancelPowerOffAlarm(context, instance)
             // Delete instance as it is not needed anymore
             AlarmInstance.deleteInstance(context.getContentResolver(), instance.mId)
 
@@ -1006,6 +1017,23 @@ class AlarmStateManager : BroadcastReceiver() {
          */
         private fun createIndicatorIntent(context: Context?): Intent {
             return Intent(context, AlarmStateManager::class.java).setAction(INDICATOR_ACTION)
+        }
+
+        private fun setPowerOffAlarm(context: Context, instance: AlarmInstance) {
+            LogUtils.i("Set next power off alarm: instance id ${instance.mId}")
+            val intent = Intent(ACTION_SET_POWEROFF_ALARM)
+                    .addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
+                    .setPackage(POWER_OFF_ALARM_PACKAGE)
+                    .putExtra(POWER_OFF_ALARM_TIME, instance.alarmTime.timeInMillis)
+            context.sendBroadcast(intent)
+        }
+
+        private fun cancelPowerOffAlarm(context: Context, instance: AlarmInstance) {
+            val intent = Intent(ACTION_CANCEL_POWEROFF_ALARM)
+                    .addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
+                    .setPackage(POWER_OFF_ALARM_PACKAGE)
+                    .putExtra(POWER_OFF_ALARM_TIME, instance.alarmTime.timeInMillis)
+            context.sendBroadcast(intent)
         }
     }
 }

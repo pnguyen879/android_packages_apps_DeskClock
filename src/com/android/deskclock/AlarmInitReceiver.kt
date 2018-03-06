@@ -18,13 +18,18 @@ package com.android.deskclock
 
 import android.annotation.SuppressLint
 import android.content.BroadcastReceiver
+import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 
 import com.android.deskclock.AlarmAlertWakeLock.createPartialWakeLock
 import com.android.deskclock.alarms.AlarmStateManager
+import com.android.deskclock.alarms.AlarmNotifications
 import com.android.deskclock.controller.Controller
 import com.android.deskclock.data.DataModel
+import com.android.deskclock.provider.AlarmInstance
+
+import java.util.Calendar
 
 class AlarmInitReceiver : BroadcastReceiver() {
     /**
@@ -42,6 +47,9 @@ class AlarmInitReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val action = intent.action
         LogUtils.i("AlarmInitReceiver $action")
+
+        // Update alarm status once receive the status update broadcast
+        if (ACTION_UPDATE_ALARM_STATUS == action) updateAlarmStatus(context, intent)
 
         val result = goAsync()
         val wl = createPartialWakeLock(context)
@@ -90,7 +98,36 @@ class AlarmInitReceiver : BroadcastReceiver() {
         }
     }
 
+    private fun updateAlarmStatus(context: Context, intent: Intent) {
+        val alarmTime = intent.getLongExtra(EXTRA_TIME, 0L)
+        val status = intent.getIntExtra(EXTRA_STATUS, 0)
+        if (alarmTime == 0L) return
+        val resolver: ContentResolver = context.contentResolver
+        val instance = AlarmInstance.getInstances(resolver, null)
+                .firstOrNull { it.alarmTime.timeInMillis == alarmTime } ?: return
+        when (status) {
+            DISMISS_STATUS -> AlarmStateManager.setDismissState(context, instance)
+            SNOOZE_STATUS -> {
+                val snoozeTime = intent.getLongExtra(EXTRA_SNOOZE_TIME, 0L)
+                if (snoozeTime > System.currentTimeMillis()) {
+                    // Update alarm status if the alarm instance is not null
+                    AlarmNotifications.clearNotification(context, instance)
+                    instance.alarmTime = Calendar.getInstance().apply { timeInMillis = snoozeTime }
+                    instance.mAlarmState = AlarmInstance.SNOOZE_STATE
+                    AlarmInstance.updateInstance(resolver, instance)
+                }
+            }
+        }
+    }
+
     companion object {
+        private const val ACTION_UPDATE_ALARM_STATUS =
+                "org.codeaurora.poweroffalarm.action.UPDATE_ALARM"
+        private const val DISMISS_STATUS = 3
+        private const val SNOOZE_STATUS = 2
+        private const val EXTRA_STATUS = "status"
+        private const val EXTRA_TIME = "time"
+        private const val EXTRA_SNOOZE_TIME = "snooze_time"
         /**
          * When running on N devices, we're interested in the boot completed event that is sent
          * while the user is still locked, so that we can schedule alarms.
