@@ -20,6 +20,7 @@ import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.AnimatorSet
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.drawable.Drawable
 import android.os.Bundle
 import android.text.format.DateUtils
@@ -136,6 +137,7 @@ class DeskClock : BaseActivity(), FabContainer, AlarmLabelDialogHandler {
 
         setContentView(R.layout.desk_clock)
         mSnackbarAnchor = findViewById(R.id.content)
+        checkPowerOffAlarmPermission()
 
         // Configure the toolbar.
         val toolbar: Toolbar = findViewById(R.id.toolbar) as Toolbar
@@ -406,6 +408,23 @@ class DeskClock : BaseActivity(), FabContainer, AlarmLabelDialogHandler {
      * Configure the [.mFragmentTabPager] and [.mTabLayout] to display UiDataModel's
      * selected tab.
      */
+    private fun checkPowerOffAlarmPermission() {
+        if (checkSelfPermission(POWER_OFF_ALARM_PERMISSION) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(POWER_OFF_ALARM_PERMISSION), POWER_OFF_ALARM_REQUEST_CODE)
+        }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == POWER_OFF_ALARM_REQUEST_CODE) {
+            LogUtils.i("Power off alarm permission request completed")
+        }
+    }
+
     private fun updateCurrentTab() {
         // Fetch the selected tab from the source of truth: UiDataModel.
         val selectedTab: UiDataModel.Tab = UiDataModel.uiDataModel.selectedTab
@@ -618,3 +637,6 @@ class DeskClock : BaseActivity(), FabContainer, AlarmLabelDialogHandler {
         }
     }
 }
+
+private const val POWER_OFF_ALARM_PERMISSION = "org.codeaurora.permission.POWER_OFF_ALARM"
+private const val POWER_OFF_ALARM_REQUEST_CODE = 1
