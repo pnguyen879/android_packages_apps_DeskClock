@@ -46,6 +46,7 @@ class CollapsedAlarmViewHolder private constructor(itemView: View) : AlarmItemVi
     private val upcomingInstanceLabel: TextView =
             itemView.findViewById(R.id.upcoming_instance_label) as TextView
     private val hairLine: View = itemView.findViewById(R.id.hairline)
+    private var annotationsAlpha = AlarmItemViewHolder.CLOCK_ENABLED_ALPHA
 
     init {
         // Expand handler
@@ -80,6 +81,9 @@ class CollapsedAlarmViewHolder private constructor(itemView: View) : AlarmItemVi
         bindReadOnlyLabel(context, alarm)
         bindUpcomingInstance(context, alarm)
         bindPreemptiveDismissButton(context, alarm, alarmInstance)
+        annotationsAlpha = if (alarm.enabled) AlarmItemViewHolder.CLOCK_ENABLED_ALPHA
+                else AlarmItemViewHolder.CLOCK_DISABLED_ALPHA
+        setChangingViewsAlpha(annotationsAlpha)
     }
 
     private fun bindReadOnlyLabel(context: Context, alarm: Alarm) {
@@ -145,7 +149,7 @@ class CollapsedAlarmViewHolder private constructor(itemView: View) : AlarmItemVi
         }
 
         val isCollapsing = this == newHolder
-        setChangingViewsAlpha(if (isCollapsing) 0f else 1f)
+        setChangingViewsAlpha(if (isCollapsing) 0f else annotationsAlpha)
 
         val changeAnimatorSet: Animator = if (isCollapsing) {
             createCollapsingAnimator(oldHolder, duration)
@@ -158,7 +162,7 @@ class CollapsedAlarmViewHolder private constructor(itemView: View) : AlarmItemVi
                 onOff.visibility = View.VISIBLE
                 arrow.visibility = View.VISIBLE
                 arrow.setTranslationY(0f)
-                setChangingViewsAlpha(1f)
+                setChangingViewsAlpha(annotationsAlpha)
                 arrow.jumpDrawablesToCurrentState()
             }
         })
@@ -193,11 +197,11 @@ class CollapsedAlarmViewHolder private constructor(itemView: View) : AlarmItemVi
     private fun createCollapsingAnimator(oldHolder: AlarmItemViewHolder, duration: Long): Animator {
         val alphaAnimatorSet = AnimatorSet()
         alphaAnimatorSet.playTogether(
-                ObjectAnimator.ofFloat(alarmLabel, View.ALPHA, 1f),
-                ObjectAnimator.ofFloat(daysOfWeek, View.ALPHA, 1f),
-                ObjectAnimator.ofFloat(upcomingInstanceLabel, View.ALPHA, 1f),
-                ObjectAnimator.ofFloat(preemptiveDismissButton, View.ALPHA, 1f),
-                ObjectAnimator.ofFloat(hairLine, View.ALPHA, 1f))
+                ObjectAnimator.ofFloat(alarmLabel, View.ALPHA, annotationsAlpha),
+                ObjectAnimator.ofFloat(daysOfWeek, View.ALPHA, annotationsAlpha),
+                ObjectAnimator.ofFloat(upcomingInstanceLabel, View.ALPHA, annotationsAlpha),
+                ObjectAnimator.ofFloat(preemptiveDismissButton, View.ALPHA, annotationsAlpha),
+                ObjectAnimator.ofFloat(hairLine, View.ALPHA, annotationsAlpha))
         val standardDelay = (duration * ANIM_STANDARD_DELAY_MULTIPLIER).toLong()
         alphaAnimatorSet.setDuration(standardDelay)
         alphaAnimatorSet.setStartDelay(duration - standardDelay)
