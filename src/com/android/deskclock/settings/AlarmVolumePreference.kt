@@ -52,11 +52,11 @@ class AlarmVolumePreference(context: Context?, attrs: AttributeSet?) : Preferenc
         holder.itemView.setClickable(false)
         // Minimum volume for alarm is not 0, calculate it.
         val maxVolume = audioManager.getStreamMaxVolume(STREAM_ALARM) - getMinVolume(audioManager)
-        mSeekbar = holder.findViewById(R.id.alarm_volume_slider) as SeekBar
+        mSeekbar = holder.findViewById(R.id.seekbar) as SeekBar
         mSeekbar.setMax(maxVolume)
         mSeekbar.setProgress(audioManager.getStreamVolume(STREAM_ALARM) -
                 getMinVolume(audioManager))
-        (holder.findViewById(R.id.alarm_icon) as ImageView)
+        (holder.findViewById(android.R.id.icon) as ImageView)
                 .setImageResource(R.drawable.ic_alarm_small)
         onSeekbarChanged()
 
