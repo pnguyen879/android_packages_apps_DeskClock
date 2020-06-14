@@ -248,6 +248,14 @@ class TimerFragment : DeskClockFragment(UiDataModel.Tab.TIMERS) {
         }
     }
 
+    override fun getFabTargetVisibility(): Int {
+        return when (mCurrentView) {
+            mTimersView -> if (timer == null) View.INVISIBLE else View.VISIBLE
+            mCreateTimerView -> if (mCreateTimerView.hasValidInput()) View.VISIBLE else View.INVISIBLE
+            else -> View.INVISIBLE
+        }
+    }
+
     override fun onUpdateFab(fab: ImageView) {
         updateFab(fab)
     }

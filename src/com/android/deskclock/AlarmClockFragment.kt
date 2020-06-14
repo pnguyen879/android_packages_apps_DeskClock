@@ -29,6 +29,7 @@ import android.widget.Button
 import android.widget.ImageView
 import android.widget.TextView
 import androidx.loader.app.LoaderManager.LoaderCallbacks
+import androidx.loader.content.CursorLoader
 import androidx.loader.content.Loader
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -66,7 +67,7 @@ class AlarmClockFragment : DeskClockFragment(UiDataModel.Tab.ALARMS),
     private lateinit var mRecyclerView: RecyclerView
 
     // Data
-    private var mCursorLoader: Loader<*>? = null
+    private var mCursorLoader: CursorLoader? = null
     private var mScrollToAlarmId = Alarm.INVALID_ID
     private var mExpandedAlarmId = Alarm.INVALID_ID
     private var mCurrentUpdateToken: Long = 0
@@ -80,7 +81,7 @@ class AlarmClockFragment : DeskClockFragment(UiDataModel.Tab.ALARMS),
 
     override fun onCreate(savedState: Bundle?) {
         super.onCreate(savedState)
-        mCursorLoader = loaderManager.initLoader(0, Bundle.EMPTY, this)
+        mCursorLoader = loaderManager.initLoader(0, Bundle.EMPTY, this) as CursorLoader
         savedState?.let {
             mExpandedAlarmId = it.getLong(KEY_EXPANDED_ID, Alarm.INVALID_ID)
         }
@@ -356,6 +357,8 @@ class AlarmClockFragment : DeskClockFragment(UiDataModel.Tab.ALARMS),
         left.visibility = View.INVISIBLE
         right.visibility = View.INVISIBLE
     }
+
+    override fun getFabTargetVisibility(): Int = View.VISIBLE
 
     private fun startCreatingAlarm() {
         // Clear the currently selected alarm.

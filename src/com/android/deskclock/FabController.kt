@@ -71,4 +71,9 @@ interface FabController {
      * @param right the button to the right of the fab component
      */
     fun onRightButtonClick(right: Button)
+
+    /**
+     * @return the target visibility of the FAB component
+     */
+    fun getFabTargetVisibility(): Int
 }

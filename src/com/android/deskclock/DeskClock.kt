@@ -34,11 +34,6 @@ import androidx.annotation.StringRes
 import androidx.appcompat.app.ActionBar
 import androidx.appcompat.widget.Toolbar
 import androidx.fragment.app.Fragment
-import androidx.viewpager.widget.ViewPager
-import androidx.viewpager.widget.ViewPager.OnPageChangeListener
-import androidx.viewpager.widget.ViewPager.SCROLL_STATE_DRAGGING
-import androidx.viewpager.widget.ViewPager.SCROLL_STATE_IDLE
-import androidx.viewpager.widget.ViewPager.SCROLL_STATE_SETTLING
 
 import com.android.deskclock.FabContainer.UpdateFabFlag
 import com.android.deskclock.LabelDialogFragment.AlarmLabelDialogHandler
@@ -62,11 +57,6 @@ import com.google.android.material.bottomnavigation.BottomNavigationView
  * clocks, timers and a stopwatch.
  */
 class DeskClock : BaseActivity(), FabContainer, AlarmLabelDialogHandler {
-    /** Models the interesting state of display the [.mFab] button may inhabit.  */
-    private enum class FabState {
-        SHOWING, HIDE_ARMED, HIDING
-    }
-
     /** Coordinates handling of context menu items.  */
     private val mOptionsMenuManager = OptionsMenuManager()
 
@@ -82,9 +72,6 @@ class DeskClock : BaseActivity(), FabContainer, AlarmLabelDialogHandler {
     /** Hides, updates, and shows only the [.mLeftButton] and [.mRightButton].  */
     private val mUpdateButtonsOnlyAnimation = AnimatorSet()
 
-    /** Automatically starts the [.mShowAnimation] after [.mHideAnimation] ends.  */
-    private val mAutoStartShowListener: AnimatorListenerAdapter = AutoStartShowListener()
-
     /** Updates the user interface to reflect the selected tab from the backing model.  */
     private val mTabChangeWatcher: TabListener = TabChangeWatcher()
 
@@ -97,9 +84,6 @@ class DeskClock : BaseActivity(), FabContainer, AlarmLabelDialogHandler {
     /** The view to which snackbar items are anchored.  */
     private lateinit var mSnackbarAnchor: View
 
-    /** The current display state of the [.mFab].  */
-    private var mFabState = FabState.SHOWING
-
     /** The single floating-action button shared across all tabs in the user interface.  */
     private lateinit var mFab: ImageView
 
@@ -109,17 +93,14 @@ class DeskClock : BaseActivity(), FabContainer, AlarmLabelDialogHandler {
     /** The button right of the [.mFab] shared across all tabs in the user interface.  */
     private lateinit var mRightButton: Button
 
-    /** The controller that shows the drop shadow when content is not scrolled to the top.  */
+    /** Creates, caches, and switches between the tab fragments. */
+    private lateinit var mFragmentUtils: FragmentUtils
 
-    /** The ViewPager that pages through the fragments representing the content of the tabs.  */
-    private lateinit var mFragmentTabPager: ViewPager
-
-    /** Generates the fragments that are displayed by the [.mFragmentTabPager].  */
-    private lateinit var mFragmentTabPagerAdapter: FragmentTabPagerAdapter
-
-    /** The container that stores the tab headers.  */
-    private lateinit var mBottomNavigation: BottomNavigationView
+    /** The view that displays the current tab's title */
     private lateinit var mTitleView: TextView
+
+    /** The bottom navigation bar */
+    private lateinit var mBottomNavigation: BottomNavigationView
 
     /** `true` when a settings change necessitates recreating this activity.  */
     private var mRecreateActivity = false
@@ -218,23 +199,24 @@ class DeskClock : BaseActivity(), FabContainer, AlarmLabelDialogHandler {
                 .after(leftHideAnimation)
                 .after(rightHideAnimation)
 
-        // Customize the view pager.
-        mFragmentTabPagerAdapter = FragmentTabPagerAdapter(this)
-        mFragmentTabPager = findViewById(R.id.desk_clock_pager) as ViewPager
-        // Keep all four tabs to minimize jank.
-        mFragmentTabPager.setOffscreenPageLimit(3)
-        // Set Accessibility Delegate to null so view pager doesn't intercept movements and
-        // prevent the fab from being selected.
-        mFragmentTabPager.setAccessibilityDelegate(null)
-        // Mirror changes made to the selected page of the view pager into UiDataModel.
-        mFragmentTabPager.addOnPageChangeListener(PageChangeWatcher())
-        mFragmentTabPager.setAdapter(mFragmentTabPagerAdapter)
+        mFragmentUtils = FragmentUtils(this)
 
         mBottomNavigation = findViewById(R.id.bottom_view)
+        // Mirror changes made to the selected tab into UiDataModel.
         mBottomNavigation.setOnItemSelectedListener { item ->
-            val tab = UiDataModel.Tab.values().firstOrNull { it.pageResId == item.itemId }
-            if (tab != null) UiDataModel.uiDataModel.selectedTab = tab
-            tab != null
+            val selectedTab = UiDataModel.Tab.values().firstOrNull { it.pageResId == item.itemId }
+                    ?: return@setOnItemSelectedListener false
+            val currentTab = UiDataModel.uiDataModel.selectedTab
+            val current = mFragmentUtils.getDeskClockFragment(currentTab)
+            val target = mFragmentUtils.getDeskClockFragment(selectedTab)
+            val currentVisibility = current.getFabTargetVisibility()
+            val targetVisibility = target.getFabTargetVisibility()
+            if (currentVisibility != targetVisibility) {
+                if (targetVisibility == View.VISIBLE) mShowAnimation.start()
+                else mHideAnimation.start()
+            }
+            UiDataModel.uiDataModel.selectedTab = selectedTab
+            true
         }
         mTitleView = findViewById(R.id.title_view)
 
@@ -251,7 +233,7 @@ class DeskClock : BaseActivity(), FabContainer, AlarmLabelDialogHandler {
     override fun onResume() {
         super.onResume()
 
-        // ViewPager does not save state; this honors the selected tab in the user interface.
+        // Honor the selected tab stored in UiDataModel.
         updateCurrentTab()
     }
 
@@ -260,10 +242,6 @@ class DeskClock : BaseActivity(), FabContainer, AlarmLabelDialogHandler {
 
         if (mRecreateActivity) {
             mRecreateActivity = false
-
-            // A runnable must be posted here or the new DeskClock activity will be recreated in a
-            // paused state, even though it is the foreground activity.
-            mFragmentTabPager.post(Runnable { recreate() })
         }
     }
 
@@ -351,8 +329,7 @@ class DeskClock : BaseActivity(), FabContainer, AlarmLabelDialogHandler {
     }
 
     /**
-     * Configure the selected navigation item and pager from UiDataModel's
-     * selected tab.
+     * Configure the selected navigation item and fragment to display UiDataModel's selected tab.
      */
     private fun checkPowerOffAlarmPermission() {
         if (checkSelfPermission(POWER_OFF_ALARM_PERMISSION) != PackageManager.PERMISSION_GRANTED) {
@@ -375,125 +352,24 @@ class DeskClock : BaseActivity(), FabContainer, AlarmLabelDialogHandler {
         // Fetch the selected tab from the source of truth: UiDataModel.
         val selectedTab: UiDataModel.Tab = UiDataModel.uiDataModel.selectedTab
 
+        // Update the selected tab in the mBottomNavigation if it does not agree with UiDataModel.
         mBottomNavigation.selectedItemId = selectedTab.pageResId
         mTitleView.setText(selectedTab.labelResId)
 
-        // Update the selected fragment in the viewpager if it does not agree with UiDataModel.
-        for (i in 0 until mFragmentTabPagerAdapter.count) {
-            val fragment = mFragmentTabPagerAdapter.getDeskClockFragment(i)
-            if (fragment.isTabSelected && mFragmentTabPager.getCurrentItem() != i) {
-                mFragmentTabPager.setCurrentItem(i)
-                break
-            }
-        }
+        mFragmentUtils.showFragment(selectedTab)
     }
 
     /**
      * @return the DeskClockFragment that is currently selected according to UiDataModel
      */
     private val selectedDeskClockFragment: DeskClockFragment
-        get() {
-            for (i in 0 until mFragmentTabPagerAdapter.count) {
-                val fragment = mFragmentTabPagerAdapter.getDeskClockFragment(i)
-                if (fragment.isTabSelected) {
-                    return fragment
-                }
-            }
-            val selectedTab: UiDataModel.Tab = UiDataModel.uiDataModel.selectedTab
-            throw IllegalStateException("Unable to locate selected fragment ($selectedTab)")
-        }
+        get() = mFragmentUtils.getCurrentFragment()
 
     /**
      * @return a Snackbar that displays the message with the given id for 5 seconds
      */
     private fun createSnackbar(@StringRes messageId: Int): Snackbar {
         return Snackbar.make(mSnackbarAnchor, messageId, 5000)
-    }
-
-    /**
-     * As the view pager changes the selected page, update the model to record the new selected tab.
-     */
-    private inner class PageChangeWatcher : OnPageChangeListener {
-        /** The last reported page scroll state; used to detect exotic state changes.  */
-        private var mPriorState: Int = SCROLL_STATE_IDLE
-
-        override fun onPageScrolled(
-            position: Int,
-            positionOffset: Float,
-            positionOffsetPixels: Int
-        ) {
-            // Only hide the fab when a non-zero drag distance is detected. This prevents
-            // over-scrolling from needlessly hiding the fab.
-            if (mFabState == FabState.HIDE_ARMED && positionOffsetPixels != 0) {
-                mFabState = FabState.HIDING
-                mHideAnimation.start()
-            }
-        }
-
-        override fun onPageScrollStateChanged(state: Int) {
-            if (mPriorState == SCROLL_STATE_IDLE && state == SCROLL_STATE_SETTLING) {
-                // The user has tapped a tab button; play the hide and show animations linearly.
-                mHideAnimation.addListener(mAutoStartShowListener)
-                mHideAnimation.start()
-                mFabState = FabState.HIDING
-            } else if (mPriorState == SCROLL_STATE_SETTLING && state == SCROLL_STATE_DRAGGING) {
-                // The user has interrupted settling on a tab and the fab button must be re-hidden.
-                if (mShowAnimation.isStarted) {
-                    mShowAnimation.cancel()
-                }
-                if (mHideAnimation.isStarted) {
-                    // Let the hide animation finish naturally; don't auto show when it ends.
-                    mHideAnimation.removeListener(mAutoStartShowListener)
-                } else {
-                    // Start and immediately end the hide animation to jump to the hidden state.
-                    mHideAnimation.start()
-                    mHideAnimation.end()
-                }
-                mFabState = FabState.HIDING
-            } else if (state != SCROLL_STATE_DRAGGING && mFabState == FabState.HIDING) {
-                // The user has lifted their finger; show the buttons now or after hide ends.
-                if (mHideAnimation.isStarted) {
-                    // Finish the hide animation and then start the show animation.
-                    mHideAnimation.addListener(mAutoStartShowListener)
-                } else {
-                    updateFab(FabContainer.FAB_AND_BUTTONS_IMMEDIATE)
-                    mShowAnimation.start()
-
-                    // The animation to show the fab has begun; update the state to showing.
-                    mFabState = FabState.SHOWING
-                }
-            } else if (state == SCROLL_STATE_DRAGGING) {
-                // The user has started a drag so arm the hide animation.
-                mFabState = FabState.HIDE_ARMED
-            }
-
-            // Update the last known state.
-            mPriorState = state
-        }
-
-        override fun onPageSelected(position: Int) {
-            mFragmentTabPagerAdapter.getDeskClockFragment(position).selectTab()
-        }
-    }
-
-    /**
-     * If this listener is attached to [.mHideAnimation] when it ends, the corresponding
-     * [.mShowAnimation] is automatically started.
-     */
-    private inner class AutoStartShowListener : AnimatorListenerAdapter() {
-        override fun onAnimationEnd(animation: Animator) {
-            // Prepare the hide animation for its next use; by default do not auto-show after hide.
-            mHideAnimation.removeListener(mAutoStartShowListener)
-
-            // Update the buttons now that they are no longer visible.
-            updateFab(FabContainer.FAB_AND_BUTTONS_IMMEDIATE)
-
-            // Automatically start the grow animation now that shrinking is complete.
-            mShowAnimation.start()
-
-            // The animation to show the fab has begun; update the state to showing.
-            mFabState = FabState.SHOWING
-        }
     }
 
     /**
@@ -547,7 +423,7 @@ class DeskClock : BaseActivity(), FabContainer, AlarmLabelDialogHandler {
             oldSelectedTab: UiDataModel.Tab,
             newSelectedTab: UiDataModel.Tab
         ) {
-            // Update the view pager and tab layout to agree with the model.
+            // Update navigation and fragment visibility to agree with the model.
             updateCurrentTab()
 
             // Avoid sending events for the initial tab selection on launch and re-selecting a tab
@@ -572,6 +448,7 @@ class DeskClock : BaseActivity(), FabContainer, AlarmLabelDialogHandler {
             // If the hide animation has already completed, the buttons must be updated now when the
             // new tab is known. Otherwise they are updated at the end of the hide animation.
             if (!mHideAnimation.isStarted) {
+                supportFragmentManager.executePendingTransactions()
                 updateFab(FabContainer.FAB_AND_BUTTONS_IMMEDIATE)
             }
         }

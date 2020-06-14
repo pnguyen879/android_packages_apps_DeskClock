@@ -8,9 +8,10 @@ android_app {
     resource_dirs: ["res"],
     sdk_version: "current",
     target_sdk_version: "30",
-    overrides: [
-        "AlarmClock",
-    ],
+    overrides: ["AlarmClock"],
+    optimize: {
+        proguard_flags_files: ["proguard.flags"],
+    },
     srcs: [
         "src/**/*.kt",
         "gen/**/*.java",

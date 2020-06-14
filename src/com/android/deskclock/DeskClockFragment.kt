@@ -20,6 +20,7 @@ import android.view.KeyEvent
 import android.widget.Button
 import android.widget.ImageView
 import androidx.annotation.ColorInt
+import androidx.annotation.Keep
 import androidx.fragment.app.Fragment
 
 import com.android.deskclock.FabContainer.UpdateFabFlag
@@ -91,6 +92,7 @@ abstract class DeskClockFragment(
     /**
      * Select the tab that displays this fragment.
      */
+    @Keep
     fun selectTab() {
         UiDataModel.uiDataModel.selectedTab = mTab
     }

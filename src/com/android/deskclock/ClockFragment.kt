@@ -195,6 +195,8 @@ class ClockFragment : DeskClockFragment(UiDataModel.Tab.CLOCKS) {
         right.visibility = View.INVISIBLE
     }
 
+    override fun getFabTargetVisibility(): Int = View.VISIBLE
+
     /**
      * Refresh the next alarm time.
      */

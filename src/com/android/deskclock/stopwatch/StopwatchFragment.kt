@@ -284,6 +284,8 @@ class StopwatchFragment : DeskClockFragment(UiDataModel.Tab.STOPWATCH) {
         }
     }
 
+    override fun getFabTargetVisibility(): Int = VISIBLE
+
     /**
      * @param color the newly installed app window color
      */
