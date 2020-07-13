@@ -570,6 +570,10 @@ class TimerFragment : DeskClockFragment(UiDataModel.Tab.TIMERS) {
 
     private val timer: Timer?
         get() {
+            if (!::mAdapter.isInitialized) {
+                val adapter = TimerPagerAdapter(parentFragmentManager)
+                return if (adapter.getCount() == 0) null else adapter.getTimer(0)
+            }
             if (!::mViewPager.isInitialized) {
                 return null
             }
